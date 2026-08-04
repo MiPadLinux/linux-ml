@@ -2516,11 +2516,12 @@
 		charge-full-design-microamp-hours = <6520000>;
 		energy-full-design-microwatt-hours = <2478000>;
 
-		voltage-min-design-microvolt = <4300000>;
 		voltage-max-design-microvolt = <4350000>;
 
 		precharge-current-microamp = <256000>;
 		charge-term-current-microamp = <400000>;
+		constant-charge-current-max-microamp = <2500000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
 
 		operating-range-celsius = <0 45>;
 	};
