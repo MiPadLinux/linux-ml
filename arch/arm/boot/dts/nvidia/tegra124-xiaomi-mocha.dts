@@ -199,6 +199,13 @@
 			output-high;
 			line-name = "EAR_UART_SW";
 		};
+
+		cdc-addr-hog {
+			gpio-hog;
+			gpios = <TEGRA_GPIO(X, 5) GPIO_ACTIVE_HIGH>;
+			output-high;
+			line-name = "CDC_ADDR";
+		};
 	};
 
 	pinmux@70000868 {
@@ -774,9 +781,9 @@
 				nvidia,enable-input = <TEGRA_PIN_ENABLE>;
 			};
 
-			cdc-rst {
+			cdc-addr {
 				nvidia,pins = "gpio_x5_aud_px5";
-				nvidia,function = "spi1";
+				nvidia,function = "rsvd4";
 				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
 				nvidia,tristate = <TEGRA_PIN_DISABLE>;
 				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
