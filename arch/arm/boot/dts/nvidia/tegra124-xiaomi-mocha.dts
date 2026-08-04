@@ -192,6 +192,15 @@
 		};
 	};
 
+	gpio@6000d000 {
+		ear-uart-sw-hog {
+			gpio-hog;
+			gpios = <TEGRA_GPIO(U, 4) GPIO_ACTIVE_HIGH>;
+			output-high;
+			line-name = "EAR_UART_SW";
+		};
+	};
+
 	pinmux@70000868 {
 		pinctrl-names = "default";
 		pinctrl-0 = <&state_default>;
