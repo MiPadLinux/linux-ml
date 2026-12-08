@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/misc/st,sensor-hub-ramloader.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: STMicroelectronics sensor-hub RAM Loader
+
+maintainers:
+  - Lycheer Gu(CEllenvia) <christine.ellenvia@mail.ru>
+
+description: |
+  LIS331EB and LSM6DB0 iNEMO-A sensor-hub devices embed a microcontroller
+  with no persistent firmware storage. Firmware is downloaded over I2C at
+  every boot through the device's built-in ROM bootloader (RAM Loader),
+  using a Ymodem-like transfer.
+
+  This binding only covers the RAM Loader stage (firmware download). It
+  does not describe the sensor-hub application protocol.
+
+properties:
+  compatible:
+    enum:
+      - st,lis331eb
+      - st,lsm6db0
+
+  reg:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+    description:
+      GPIO connected to the sensor-hub's reset pin, used to hold the
+      device in reset and release it into the ROM bootloader at boot.
+
+  wakeup-gpios:
+    maxItems: 1
+    description:
+      GPIO connected to the sensor-hub's wakeup pin, used to bring the
+      device out of a low-power state once the sensor-hub application is
+      running.
+
+required:
+  - compatible
+  - reg
+  - reset-gpios
+  - wakeup-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        imu@8 {
+            compatible = "st,lsm6db0";
+            reg = <0x08>;
+
+            reset-gpios = <&gpio 45 GPIO_ACTIVE_HIGH>;
+            wakeup-gpios = <&gpio 46 GPIO_ACTIVE_HIGH>;
+        };
+    };
+...

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config ST_HUB_RAMLOADER
+	tristate "STMicroelectronics sensor-hub RAM Loader"
+	depends on I2C
+	select FW_LOADER
+	help
+	  Say yes here to support the RAM Loader stage of STMicroelectronics
+	  iNEMO-A sensor-hub devices (LIS331EB, LSM6DB0). These devices embed
+	  a microcontroller that has no persistent firmware storage: the
+	  firmware image is downloaded over I2C at every boot via the
+	  device's built-in ROM bootloader, using a Ymodem-like transfer.
+
+	  This driver only implements the firmware download stage. It does
+	  not implement the sensor-hub application protocol (virtual sensor
+	  enumeration, FIFO batching, etc).
+
+	  If unsure, say N here.
