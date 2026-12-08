@@ -42,6 +42,9 @@ properties:
       - description: rx (playback)
       - description: tx (capture)
 
+  '#sound-dai-cells':
+    const: 0
+
 required:
   - compatible
   - reg
@@ -63,5 +66,6 @@ examples:
         clocks = <&tegra_car TEGRA30_CLK_I2S0>;
         resets = <&tegra_car 30>;
         reset-names = "i2s";
+        #sound-dai-cells = <0>;
     };
 ...

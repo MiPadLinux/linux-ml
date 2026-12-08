@@ -138,6 +138,7 @@ static const struct snd_soc_component_driver tfa989x_component = {
 	.num_dapm_routes	= ARRAY_SIZE(tfa989x_dapm_routes),
 	.use_pmdown_time	= 1,
 	.endianness		= 1,
+	.legacy_dai_naming	= 1,
 };
 
 static const unsigned int tfa989x_rates[] = {
@@ -176,7 +177,6 @@ static const struct snd_soc_dai_ops tfa989x_dai_ops = {
 };
 
 static struct snd_soc_dai_driver tfa989x_dai = {
-	.name = "tfa989x-hifi",
 	.playback = {
 		.stream_name	= "HiFi Playback",
 		.formats	= SNDRV_PCM_FMTBIT_S16_LE,
@@ -300,11 +300,16 @@ static int tfa989x_dsp_bypass(struct regmap *regmap)
 	if (ret)
 		return ret;
 
-	/* Set DCDC to follower mode and disable CoolFlux DSP */
-	return regmap_clear_bits(regmap, TFA989X_SYS_CTRL,
-				 BIT(TFA989X_SYS_CTRL_DCA) |
-				 BIT(TFA989X_SYS_CTRL_CFE) |
-				 BIT(TFA989X_SYS_CTRL_AMPC));
+	/* Disable CoolFlux DSP; keep DCA (boost) enabled - see debug note below */
+	ret = regmap_clear_bits(regmap, TFA989X_SYS_CTRL,
+				BIT(TFA989X_SYS_CTRL_CFE) |
+				BIT(TFA989X_SYS_CTRL_AMPC));
+	if (ret)
+		return ret;
+
+	/* DEBUG: temporarily force DCA on to test boost-enable hypothesis */
+	return regmap_set_bits(regmap, TFA989X_SYS_CTRL,
+			       BIT(TFA989X_SYS_CTRL_DCA));
 }
 
 static void tfa989x_regulator_disable(void *data)

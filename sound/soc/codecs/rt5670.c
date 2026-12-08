@@ -15,6 +15,7 @@
 #include <linux/i2c.h>
 #include <linux/platform_device.h>
 #include <linux/acpi.h>
+#include <linux/of.h>
 #include <linux/spi/spi.h>
 #include <linux/dmi.h>
 #include <sound/core.h>
@@ -2903,6 +2904,14 @@ static const struct acpi_device_id rt5670_acpi_match[] = {
 MODULE_DEVICE_TABLE(acpi, rt5670_acpi_match);
 #endif
 
+static const struct of_device_id rt5670_of_match[] = {
+	{ .compatible = "realtek,rt5670" },
+	{ .compatible = "realtek,rt5671" },
+	{ .compatible = "realtek,rt5672" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, rt5670_of_match);
+
 static int rt5670_quirk_cb(const struct dmi_system_id *id)
 {
 	rt5670_quirk = (unsigned long)id->driver_data;
@@ -3339,6 +3348,7 @@ static void rt5670_i2c_remove(struct i2c_client *i2c)
 static struct i2c_driver rt5670_i2c_driver = {
 	.driver = {
 		.name = "rt5670",
+		.of_match_table = rt5670_of_match,
 		.acpi_match_table = ACPI_PTR(rt5670_acpi_match),
 	},
 	.probe    = rt5670_i2c_probe,
