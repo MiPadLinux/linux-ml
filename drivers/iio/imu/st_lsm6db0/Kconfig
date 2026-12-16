@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config IIO_ST_LSM6DB0
+	tristate "STMicroelectronics LSM6DB0 / iNEMO-A 9-axis sensor-hub driver"
+	depends on I2C
+	select ST_HUB_RAMLOADER_LIB
+	help
+	  Say yes here to build support for STMicroelectronics LSM6DB0 and
+	  compatible iNEMO-A sensor-hub IMUs exposing 9-axis data
+	  (accelerometer, gyroscope, and hub-attached magnetometer) over IIO.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called st_lsm6db0.
