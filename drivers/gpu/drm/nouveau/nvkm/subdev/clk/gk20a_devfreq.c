@@ -62,14 +62,17 @@ struct gk20a_devfreq {
 	/** @gov_data: Governor data. */
 	struct devfreq_simple_ondemand_data gov_data;
 
-	/** @busy_time: Busy time. */
-	ktime_t busy_time;
+	/** @busy_time: Accumulated busy time of sampled windows (ns). */
+	u64 busy_time;
 
-	/** @total_time: Total time. */
-	ktime_t total_time;
+	/** @total_time: Accumulated total time of sampled windows (ns). */
+	u64 total_time;
 
-	/** @time_last_update: Last update time. */
+	/** @time_last_update: Start of the current measurement window. */
 	ktime_t time_last_update;
+
+	/** @last_norm: Last valid busy ratio (0..PMU_BUSY_CYCLES_NORM_MAX). */
+	u32 last_norm;
 };
 
 static struct gk20a_devfreq *dev_to_gk20a_devfreq(struct device *dev)
@@ -148,35 +151,62 @@ static void gk20a_pmu_clear_idle_intr_status(struct gk20a_devfreq *gdevfreq)
 	       gdevfreq->regs + PWR_PMU_IDLE_INTR_STATUS_REG_OFFSET);
 }
 
+/*
+ * Restart the measurement window: the PMU counters start counting again
+ * from zero and time_last_update marks the new window start.
+ *
+ * Reset the TOTAL counter first so that the busy counting interval is a
+ * subset of the total counting interval even when the MMIO writes take
+ * effect at slightly different times.  Keep the read order (BUSY first)
+ * for the same reason.
+ */
+static void gk20a_devfreq_restart_window(struct gk20a_devfreq *gdevfreq)
+{
+	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_TOTAL);
+	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_BUSY);
+	gk20a_pmu_clear_idle_intr_status(gdevfreq);
+
+	gdevfreq->time_last_update = ktime_get();
+}
+
+/*
+ * Fold the window that just ended into busy_time/total_time and restart
+ * the counters.  Callers that change the GPU frequency must fold the old
+ * window and restart around the transition so that no sample ever mixes
+ * cycles counted at different rates.
+ */
 static void gk20a_devfreq_update_utilization(struct gk20a_devfreq *gdevfreq)
 {
 	ktime_t now, last;
-	u64 busy_cycles, total_cycles;
+	u64 busy_cycles, total_cycles, window;
 	u32 norm, intr_status;
 
 	now = ktime_get();
 	last = gdevfreq->time_last_update;
-	gdevfreq->total_time = ktime_us_delta(now, last);
+	window = ktime_to_ns(ktime_sub(now, last));
 
 	busy_cycles = gk20a_pmu_read_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_BUSY);
 	total_cycles = gk20a_pmu_read_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_TOTAL);
 	intr_status = gk20a_pmu_read_idle_intr_status(gdevfreq);
 
-	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_BUSY);
-	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_TOTAL);
+	gk20a_devfreq_restart_window(gdevfreq);
 
-	if (intr_status != 0UL) {
-		norm = PMU_BUSY_CYCLES_NORM_MAX;
-		gk20a_pmu_clear_idle_intr_status(gdevfreq);
-	} else if (total_cycles == 0ULL || busy_cycles > total_cycles) {
-		norm = PMU_BUSY_CYCLES_NORM_MAX;
+	/*
+	 * An inconsistent sample (counter overflow, counters losing cycles
+	 * across a clock change) carries no utilization information.  Keep
+	 * the last valid ratio instead of reporting a spurious 100% that
+	 * would drive the governor straight to max_freq.
+	 */
+	if (intr_status != 0 || total_cycles == 0 || busy_cycles > total_cycles) {
+		norm = gdevfreq->last_norm;
 	} else {
 		norm = (u32)div64_u64(busy_cycles * PMU_BUSY_CYCLES_NORM_MAX,
 				total_cycles);
+		gdevfreq->last_norm = norm;
 	}
 
-	gdevfreq->busy_time = div_u64(gdevfreq->total_time * norm, PMU_BUSY_CYCLES_NORM_MAX);
-	gdevfreq->time_last_update = now;
+	gdevfreq->busy_time += div_u64(window * norm, PMU_BUSY_CYCLES_NORM_MAX);
+	gdevfreq->total_time += window;
 }
 
 static int gk20a_devfreq_target(struct device *dev, unsigned long *freq,
@@ -185,9 +215,18 @@ static int gk20a_devfreq_target(struct device *dev, unsigned long *freq,
 	struct nouveau_drm *drm = dev_get_drvdata(dev);
 	struct nvkm_subdev *subdev = nvkm_device_subdev(drm->nvkm, NVKM_SUBDEV_CLK, 0);
 	struct nvkm_clk *base = nvkm_clk(subdev);
+	struct gk20a_devfreq *gdevfreq = dev_to_gk20a_devfreq(dev);
 	struct nvkm_pstate *pstates = base->func->pstates;
 	int nr_pstates = base->func->nr_pstates;
 	int i, ret;
+
+	/*
+	 * Close the current measurement window before reprogramming the
+	 * PLL: the transition runs the GPC clock through several rates
+	 * (slowdown, bypass, relock) and its cycle counts must not leak
+	 * into a sample window.
+	 */
+	gk20a_devfreq_update_utilization(gdevfreq);
 
 	for (i = 0; i < nr_pstates - 1; i++)
 		if (pstates[i].base.domain[nv_clk_src_gpc] * GK20A_CLK_GPC_MDIV >= *freq)
@@ -195,6 +234,15 @@ static int gk20a_devfreq_target(struct device *dev, unsigned long *freq,
 
 	ret = nvkm_clk_ustate(base, pstates[i].pstate, 0);
 	ret |= nvkm_clk_ustate(base, pstates[i].pstate, 1);
+
+	/*
+	 * Discard the window that spans the transition: a busy ratio of
+	 * cycles counted at several different rates is not a time
+	 * fraction.  Resynchronize so the next sample is purely at the
+	 * new frequency.
+	 */
+	gk20a_devfreq_restart_window(gdevfreq);
+
 	if (ret) {
 		nvkm_error(subdev, "cannot update clock\n");
 		return ret;
@@ -216,17 +264,6 @@ static int gk20a_devfreq_get_cur_freq(struct device *dev, unsigned long *freq)
 	return 0;
 }
 
-static void gk20a_devfreq_reset(struct gk20a_devfreq *gdevfreq)
-{
-	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_BUSY);
-	gk20a_pmu_reset_idle_counter(gdevfreq, PWR_PMU_IDLE_COUNTER_TOTAL);
-	gk20a_pmu_clear_idle_intr_status(gdevfreq);
-
-	gdevfreq->busy_time = 0;
-	gdevfreq->total_time = 0;
-	gdevfreq->time_last_update = ktime_get();
-}
-
 static int gk20a_devfreq_get_dev_status(struct device *dev,
 					struct devfreq_dev_status *status)
 {
@@ -237,10 +274,10 @@ static int gk20a_devfreq_get_dev_status(struct device *dev,
 
 	gk20a_devfreq_update_utilization(gdevfreq);
 
-	status->busy_time = ktime_to_ns(gdevfreq->busy_time);
-	status->total_time = ktime_to_ns(gdevfreq->total_time);
-
-	gk20a_devfreq_reset(gdevfreq);
+	status->busy_time = gdevfreq->busy_time;
+	status->total_time = gdevfreq->total_time;
+	gdevfreq->busy_time = 0;
+	gdevfreq->total_time = 0;
 
 	NV_DEBUG(drm, "busy %lu total %lu %lu %% freq %lu MHz\n",
 		 status->busy_time, status->total_time,
@@ -279,7 +316,7 @@ int gk20a_devfreq_init(struct nvkm_clk *base, struct gk20a_devfreq **gdevfreq)
 			       pstates[i].base.domain[nv_clk_src_gpc] * GK20A_CLK_GPC_MDIV, 0);
 
 	gk20a_pmu_init_perfmon_counter(new_gdevfreq);
-	gk20a_devfreq_reset(new_gdevfreq);
+	gk20a_devfreq_restart_window(new_gdevfreq);
 
 	gk20a_devfreq_profile.initial_freq =
 		nvkm_clk_read(base, nv_clk_src_gpc) * GK20A_CLK_GPC_MDIV;
