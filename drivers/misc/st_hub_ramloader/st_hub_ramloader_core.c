@@ -1,39 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * STMicroelectronics sensor-hub RAM Loader driver
+ * STMicroelectronics sensor-hub standalone RAM Loader driver
  *
- * LIS331EB and LSM6DB0 (iNEMO-A) sensor-hub devices embed a small
- * microcontroller that runs firmware pushed over I2C at every boot via a
- * ROM bootloader (RAM Loader). This driver only implements the RAM Loader
- * stage: it identifies the bootloader, walks it through the reset sequence
- * documented by the vendor, and hands it a firmware image via Ymodem.
- *
- * It intentionally does not implement the sensor-hub application-level
- * protocol (virtual sensor enumeration, DRDY polling, FIFO batching): once
- * the firmware has been loaded and the device has jumped to it, this
- * driver's job is done.
+ * Minimal I2C driver that only runs the ROM bootloader stage via
+ * st_hub_loader without implementing any sensor-hub application protocol.
  */
 
-#include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/misc/st_hub_ramloader.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 
-#include "st_hub_ymodem.h"
-
 #define ST_HUB_RAMLOADER_LIS331EB_NAME		"lis331eb"
 #define ST_HUB_RAMLOADER_LSM6DB0_NAME		"lsm6db0"
-
-/* Time the reset line is held low before being deasserted. */
-#define ST_HUB_RAMLOADER_RESET_LOW_MS		1
-/* Settle time for the ROM bootloader to come up after reset. */
-#define ST_HUB_RAMLOADER_RESET_TO_BOOTLOADER_MS	100
-/* Settle time for the application firmware to start after the jump. */
-#define ST_HUB_RAMLOADER_RESET_TO_APPLICATION_MS	200
 
 struct st_hub_ramloader_data {
 	struct i2c_client *client;
@@ -79,19 +62,11 @@ static struct attribute *st_hub_ramloader_attrs[] = {
 };
 ATTRIBUTE_GROUPS(st_hub_ramloader);
 
-static void st_hub_ramloader_reset_sequence(struct st_hub_ramloader_data *hdata)
-{
-	msleep(ST_HUB_RAMLOADER_RESET_LOW_MS);
-	gpiod_set_value_cansleep(hdata->reset_gpio, 1);
-	msleep(ST_HUB_RAMLOADER_RESET_TO_BOOTLOADER_MS);
-}
-
 static void st_hub_ramloader_load_firmware(const struct firmware *fw,
 					    void *context)
 {
 	struct i2c_client *client = context;
 	struct st_hub_ramloader_data *hdata = i2c_get_clientdata(client);
-	u8 recheck_version[2];
 	int err;
 
 	if (!fw) {
@@ -101,28 +76,10 @@ static void st_hub_ramloader_load_firmware(const struct firmware *fw,
 
 	dev_info(&client->dev, "downloading firmware (%zu bytes)\n", fw->size);
 
-	err = st_hub_send_firmware_ymodem(client, fw->data, fw->size);
+	err = st_hub_ramloader_download(client, fw->data, fw->size);
 	release_firmware(fw);
 	if (err < 0) {
-		dev_err(&client->dev, "ymodem firmware transfer failed: %d\n",
-			err);
-		return;
-	}
-
-	msleep(ST_HUB_RAMLOADER_RESET_TO_APPLICATION_MS);
-
-	/*
-	 * This driver does not implement the sensor-hub application
-	 * protocol, so it cannot positively confirm that the application
-	 * firmware is now running correctly. It can only check that the
-	 * device no longer answers the bootloader's version query, which
-	 * is a reasonable (but not conclusive) signal that the jump to the
-	 * application succeeded.
-	 */
-	err = st_hub_read_ramloader_version(client, recheck_version);
-	if (err == 0) {
-		dev_warn(&client->dev,
-			 "device still answers as bootloader after firmware load, jump may have failed\n");
+		dev_err(&client->dev, "firmware download failed: %d\n", err);
 		return;
 	}
 
@@ -137,7 +94,7 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct st_hub_ramloader_data *hdata;
-	char fw_name[I2C_NAME_SIZE + sizeof(".bin")];
+	char fw_name[64];
 	int err;
 
 	hdata = devm_kzalloc(dev, sizeof(*hdata), GFP_KERNEL);
@@ -153,9 +110,8 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(hdata->reset_gpio),
 				      "failed to get reset GPIO\n");
 
-	st_hub_ramloader_reset_sequence(hdata);
-
-	err = st_hub_read_ramloader_version(client, hdata->ram_loader_version);
+	err = st_hub_ramloader_reset_and_probe(client, hdata->reset_gpio,
+					       hdata->ram_loader_version);
 	if (err < 0)
 		return dev_err_probe(dev, err,
 				      "failed to read RAM Loader version\n");
@@ -164,7 +120,10 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 		 (hdata->ram_loader_version[0] & 0xf0) >> 4,
 		 hdata->ram_loader_version[0] & 0x0f);
 
-	snprintf(fw_name, sizeof(fw_name), "%s.bin", client->name);
+	err = st_hub_ramloader_resolve_fw_name(dev, client->name,
+					       fw_name, sizeof(fw_name));
+	if (err < 0)
+		return err;
 
 	err = request_firmware_nowait(THIS_MODULE, true, fw_name, dev,
 				       GFP_KERNEL, client,
@@ -201,5 +160,6 @@ static struct i2c_driver st_hub_ramloader_driver = {
 };
 module_i2c_driver(st_hub_ramloader_driver);
 
-MODULE_DESCRIPTION("STMicroelectronics sensor-hub RAM Loader driver");
+MODULE_IMPORT_NS("ST_HUB_RAMLOADER");
+MODULE_DESCRIPTION("STMicroelectronics sensor-hub standalone RAM Loader driver");
 MODULE_LICENSE("GPL");
