@@ -1618,9 +1618,15 @@ static int tegra_dsi_probe(struct platform_device *pdev)
 	if (err < 0)
 		return err;
 
-	err = tegra_output_probe(&dsi->output);
-	if (err < 0)
-		return err;
+	/*
+	 * Do not call tegra_output_probe() before mipi_dsi_host_register():
+	 * for DSI panels linked via OF-graph ports (including ganged DSI such
+	 * as xiaomi,mocha), drm_of_find_panel_or_bridge() returns -EPROBE_DEFER
+	 * because the panel is a MIPI DSI child that cannot probe until the DSI
+	 * host registers, deadlocking dsia/dsib. Panel lookup is handled in
+	 * tegra_dsi_host_attach().
+	 */
+	dsi->output.of_node = pdev->dev.of_node;
 
 	dsi->output.connector.polled = DRM_CONNECTOR_POLL_HPD;
 
