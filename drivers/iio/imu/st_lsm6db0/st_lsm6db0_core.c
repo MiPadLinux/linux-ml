@@ -287,31 +287,42 @@ static int st_lsm6db0_probe(struct i2c_client *client)
 		 fw_name, fw->size);
 	err = st_hub_ramloader_download(client, fw->data, fw->size);
 	release_firmware(fw);
-	if (err < 0)
-		return dev_err_probe(dev, err,
-				     "firmware download failed\n");
+	if (err < 0) {
+		err = dev_err_probe(dev, err, "firmware download failed\n");
+		goto err_hold_reset;
+	}
 
 	/* Layer 2: initialize firmware-specific protocol backend */
 	err = hub->proto->init(hub);
 	if (err < 0)
-		return err;
+		goto err_hold_reset;
 
 	err = devm_add_action_or_reset(dev, st_lsm6db0_proto_shutdown_action,
 				       hub);
 	if (err < 0)
-		return err;
+		goto err_hold_reset;
 
 	/* Layer 3: register unified 9-axis IIO device */
 	err = st_lsm6db0_build_channels(dev, hub, indio_dev);
-	if (err < 0)
-		return dev_err_probe(dev, err,
-				     "no supported 9-axis channels reported\n");
+	if (err < 0) {
+		err = dev_err_probe(dev, err,
+				    "no supported 9-axis channels reported\n");
+		goto err_hold_reset;
+	}
 
 	indio_dev->name = client->name;
 	indio_dev->modes = INDIO_DIRECT_MODE;
 	indio_dev->info = &st_lsm6db0_iio_info;
 
-	return devm_iio_device_register(dev, indio_dev);
+	err = devm_iio_device_register(dev, indio_dev);
+	if (err < 0)
+		goto err_hold_reset;
+
+	return 0;
+
+err_hold_reset:
+	gpiod_set_value_cansleep(hub->reset_gpio, 0);
+	return err;
 }
 
 static const struct i2c_device_id st_lsm6db0_id_table[] = {

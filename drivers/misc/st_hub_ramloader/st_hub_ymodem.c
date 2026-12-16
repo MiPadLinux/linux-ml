@@ -12,6 +12,7 @@
 #include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/kernel.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 
@@ -314,6 +315,20 @@ out_free:
 	return err;
 }
 
+static const char *st_hub_ymodem_filename(struct i2c_client *client)
+{
+	struct device_node *np = client->dev.of_node;
+
+	if (np) {
+		if (of_device_is_compatible(np, "st,lsm6db0"))
+			return "lsm6db0";
+		if (of_device_is_compatible(np, "st,lis331eb"))
+			return "lis331eb";
+	}
+
+	return client->name;
+}
+
 int st_hub_send_firmware_ymodem(struct i2c_client *client,
 				 const u8 *data, size_t size)
 {
@@ -323,7 +338,8 @@ int st_hub_send_firmware_ymodem(struct i2c_client *client,
 	if (err < 0)
 		return err;
 
-	err = st_hub_ymodem_transmit(client, client->name, data, size);
+	err = st_hub_ymodem_transmit(client, st_hub_ymodem_filename(client),
+				     data, size);
 	if (err < 0)
 		return err;
 
