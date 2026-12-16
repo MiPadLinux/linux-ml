@@ -650,7 +650,7 @@
 
 			cdc-mclk1 {
 				nvidia,pins = "dap_mclk1_pw4";
-				nvidia,function = "rsvd3";
+				nvidia,function = "extperiph1";
 				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
 				nvidia,tristate = <TEGRA_PIN_DISABLE>;
 				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
@@ -670,7 +670,7 @@
 				nvidia,pins = "dap1_dout_pn2";
 				nvidia,function = "i2s0";
 				nvidia,pull = <TEGRA_PIN_PULL_NONE>;
-				nvidia,tristate = <TEGRA_PIN_ENABLE>;
+				nvidia,tristate = <TEGRA_PIN_DISABLE>;
 				nvidia,enable-input = <TEGRA_PIN_DISABLE>;
 			};
 
@@ -1573,13 +1573,13 @@
     	simple-audio-card,dai-link@0 {
         	reg = <0>;
         	format = "i2s";
-        	bitclock-master = <&tegra_i2s0_ep>;
-        	frame-master = <&tegra_i2s0_ep>;
+        	bitclock-master = <&rt5671_ep>;
+        	frame-master = <&rt5671_ep>;
 
         	tegra_i2s0_ep: cpu {
             	sound-dai = <&tegra_i2s0>;
         	};
-        	codec {
+        	rt5671_ep: codec {
             	sound-dai = <&rt5671 0>;
             	clocks = <&tegra_pmc TEGRA_PMC_CLK_OUT_1>;
         	};
