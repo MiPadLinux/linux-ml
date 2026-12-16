@@ -931,11 +931,11 @@
 
 		nvidia,adjust-baud-rates = <0 9600 100>,
 					   <9600 115200 200>,
-					   <1000000 4000000 136>;
+					   <1000000 4000000 0>;
 
 		bluetooth {
 			compatible = "brcm,bcm43540-bt";
-			max-speed = <4000000>;
+			max-speed = <3000000>;
 
 			clocks = <&clk32k_pmic>;
 			clock-names = "lpo";
