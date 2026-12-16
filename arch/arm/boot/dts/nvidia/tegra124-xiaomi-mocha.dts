@@ -2583,6 +2583,7 @@
 		/* HIFI CODEC */
 		i2s@70301000 {		/* i2s0 */
 			status = "okay";
+			#sound-dai-cells = <0>;
 		};
 
 		/* LEFT SPK */
