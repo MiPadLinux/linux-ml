@@ -44,7 +44,6 @@ required:
   - compatible
   - reg
   - reset-gpios
-  - wakeup-gpios
 
 additionalProperties: false
 

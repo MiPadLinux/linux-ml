@@ -25,8 +25,6 @@
 
 #include "st_hub_ymodem.h"
 
-#define ST_HUB_RAMLOADER_FIRMWARE_NAME		"st-sensor-hub.bin"
-
 #define ST_HUB_RAMLOADER_LIS331EB_NAME		"lis331eb"
 #define ST_HUB_RAMLOADER_LSM6DB0_NAME		"lsm6db0"
 
@@ -40,7 +38,6 @@
 struct st_hub_ramloader_data {
 	struct i2c_client *client;
 	struct gpio_desc *reset_gpio;
-	struct gpio_desc *wakeup_gpio;
 
 	struct mutex lock;
 	u8 ram_loader_version[2];
@@ -82,13 +79,6 @@ static struct attribute *st_hub_ramloader_attrs[] = {
 };
 ATTRIBUTE_GROUPS(st_hub_ramloader);
 
-/*
- * Only the RAM Loader's own reset sequence is reproduced here; the wakeup
- * GPIO is not toggled during firmware download because the vendor driver
- * only pulses it while the sensor-hub application is already running
- * (e.g. to bring it out of a low-power state before an application-level
- * command), which never happens during this stage.
- */
 static void st_hub_ramloader_reset_sequence(struct st_hub_ramloader_data *hdata)
 {
 	msleep(ST_HUB_RAMLOADER_RESET_LOW_MS);
@@ -147,6 +137,7 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct st_hub_ramloader_data *hdata;
+	char fw_name[I2C_NAME_SIZE + sizeof(".bin")];
 	int err;
 
 	hdata = devm_kzalloc(dev, sizeof(*hdata), GFP_KERNEL);
@@ -162,11 +153,6 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(hdata->reset_gpio),
 				      "failed to get reset GPIO\n");
 
-	hdata->wakeup_gpio = devm_gpiod_get(dev, "wakeup", GPIOD_OUT_LOW);
-	if (IS_ERR(hdata->wakeup_gpio))
-		return dev_err_probe(dev, PTR_ERR(hdata->wakeup_gpio),
-				      "failed to get wakeup GPIO\n");
-
 	st_hub_ramloader_reset_sequence(hdata);
 
 	err = st_hub_read_ramloader_version(client, hdata->ram_loader_version);
@@ -178,8 +164,9 @@ static int st_hub_ramloader_probe(struct i2c_client *client)
 		 (hdata->ram_loader_version[0] & 0xf0) >> 4,
 		 hdata->ram_loader_version[0] & 0x0f);
 
-	err = request_firmware_nowait(THIS_MODULE, true,
-				       ST_HUB_RAMLOADER_FIRMWARE_NAME, dev,
+	snprintf(fw_name, sizeof(fw_name), "%s.bin", client->name);
+
+	err = request_firmware_nowait(THIS_MODULE, true, fw_name, dev,
 				       GFP_KERNEL, client,
 				       st_hub_ramloader_load_firmware);
 	if (err < 0)
