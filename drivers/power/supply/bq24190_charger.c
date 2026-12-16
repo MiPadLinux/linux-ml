@@ -9,6 +9,7 @@
 #include <linux/interrupt.h>
 #include <linux/delay.h>
 #include <linux/devm-helpers.h>
+#include <linux/gpio/consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeirq.h>
 #include <linux/power_supply.h>
@@ -2121,6 +2122,7 @@ static int bq24190_probe(struct i2c_client *client)
 	struct device *dev = &client->dev;
 	struct power_supply_config charger_cfg = {}, battery_cfg = {};
 	struct bq24190_dev_info *bdi;
+	struct gpio_desc *ce_gpio;
 	int ret;
 
 	if (!i2c_check_functionality(adapter, I2C_FUNC_SMBUS_BYTE_DATA)) {
@@ -2147,6 +2149,12 @@ static int bq24190_probe(struct i2c_client *client)
 					   bq24190_input_current_limit_work);
 	if (ret)
 		return ret;
+
+	/* CE is active low; request its logical active state to enable charging. */
+	ce_gpio = devm_gpiod_get_optional(dev, "ce", GPIOD_OUT_HIGH);
+	if (IS_ERR(ce_gpio))
+		return dev_err_probe(dev, PTR_ERR(ce_gpio),
+				     "Failed to get charge enable GPIO\n");
 
 	i2c_set_clientdata(client, bdi);
 
