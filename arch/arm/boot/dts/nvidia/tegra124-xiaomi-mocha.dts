@@ -1123,11 +1123,16 @@
 		};
 
 		imu@8 {
-			compatible = "st,lsm6db0";
+			compatible = "xiaomi,mocha-lsm6db0", "st,lsm6db0";
 			reg = <0x08>;
 
+			firmware-name = "lsm6db0.bin";
 			reset-gpios = <&gpio TEGRA_GPIO(W, 5) GPIO_ACTIVE_HIGH>;
 			wakeup-gpios = <&gpio TEGRA_GPIO(S, 0) GPIO_ACTIVE_HIGH>;
+
+			mount-matrix = "-1", "0", "0",
+				       "0", "-1", "0",
+				       "0", "0", "1";
 		};
 
 		rt5671: audio-codec@1c {
